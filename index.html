@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Byepervisor Reborn 13.40 · Loader</title>
+  <style>
+    :root {
+      --bg: #06070a;
+      --fg: #c9d1d9;
+      --muted: #6e7681;
+      --line: #1c2330;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4vh;
+      padding: 6vh 6vw;
+    }
+    .eyebrow {
+      margin: 0;
+      font-size: 0.9rem;
+      font-weight: 300;
+      letter-spacing: 0.35em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.6rem, 4vw, 2.4rem);
+      font-weight: 200;
+      letter-spacing: 0.04em;
+    }
+    #load {
+      font: inherit;
+      font-size: clamp(1.6rem, 4.5vw, 2.6rem);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      min-width: min(82vw, 620px);
+      padding: 0.9em 1.2em;
+      border-radius: 18px;
+      border: 2px solid var(--line);
+      background: #0d1117;
+      color: #f0f6fc;
+      cursor: pointer;
+      transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+    }
+    #load:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 6px rgba(88, 166, 255, 0.28);
+    }
+    #load:active { transform: scale(0.98); }
+    #load:disabled { opacity: 0.55; cursor: progress; }
+    #status {
+      margin: 0;
+      min-height: 1.6em;
+      max-width: 60ch;
+      text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1rem;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    #status.ok { color: var(--ok); }
+    #status.err { color: var(--err); }
+    .foot {
+      margin: 0;
+      max-width: 70ch;
+      text-align: center;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      color: var(--muted);
+    }
+    .foot code { color: #8b949e; font-size: 0.8rem; word-break: break-all; }
+    kbd {
+      font-family: inherit;
+      font-size: 0.85em;
+      color: var(--fg);
+      background: #0d1117;
+      border: 1px solid var(--line);
+      border-bottom-width: 2px;
+      border-radius: 6px;
+      padding: 0 0.4em;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #load { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <p class="eyebrow">Byepervisor Reborn</p>
+  <h1>Firmware 13.40</h1>
+
+  <button id="load" type="button" autofocus>Load Byepervisor</button>
+
+  <p id="status" role="status" aria-live="polite">Press the button to send the payload.</p>
+
+  <p class="foot">
+    Controller: <kbd>D-pad</kbd> to move, <kbd>Cross</kbd> or <kbd>Enter</kbd> to press<br>
+    Payload: <code>https://wish-ops4.github.io/Byepervisor-Reborn13.40/byepervisor-reborn.elf</code>
+  </p>
+
+  <script>
+    (function () {
+      // Loader endpoint as requested. Port 9021 is documented as a raw-TCP ELF socket,
+      // not an HTTPS endpoint, so this request may be refused. See the notes in the summary.
+      var LOADER_URL = "https://127.0.0.1:9021?uri=https://wish-ops4.github.io/Byepervisor-Reborn13.40/byepervisor-reborn.elf";
+      var TIMEOUT_MS = 15000;
+
+      var btn = document.getElementById("load");
+      var statusEl = document.getElementById("status");
+      var busy = false;
+
+      function setStatus(text, cls) {
+        statusEl.textContent = text;
+        statusEl.className = cls || "";
+      }
+
+      function send() {
+        if (busy) return;
+        busy = true;
+        btn.disabled = true;
+        setStatus("Sending payload to loader...", "");
+
+        var timer;
+        var timeout = new Promise(function (_, reject) {
+          timer = setTimeout(function () {
+            reject(new Error("no response after " + (TIMEOUT_MS / 1000) + " s"));
+          }, TIMEOUT_MS);
+        });
+
+        // no-cors: the loader is another origin and its response is opaque, so
+        // "sent" only means the request went out. Watch the PS5 notification for the result.
+        var request = fetch(LOADER_URL, { mode: "no-cors", cache: "no-store" });
+
+        Promise.race([request, timeout]).then(function () {
+          setStatus("Request sent. Check the PS5 notification for the result.", "ok");
+        }, function (err) {
+          var reason = (err && err.message) || err;
+          setStatus("Failed: " + reason + ". Is the ELF loader running on 127.0.0.1:9021?", "err");
+        }).then(function () {
+          clearTimeout(timer);
+          busy = false;
+          btn.disabled = false;
+          btn.focus();
+        });
+      }
+
+      btn.addEventListener("click", send);
+
+      // Gamepad API where the console's browser exposes it: Cross is button 0.
+      var wasPressed = false;
+      function poll() {
+        var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        var pressed = false;
+        for (var i = 0; i < pads.length; i++) {
+          if (pads[i] && pads[i].buttons && pads[i].buttons[0] && pads[i].buttons[0].pressed) {
+            pressed = true;
+            break;
+          }
+        }
+        if (pressed && !wasPressed) send();
+        wasPressed = pressed;
+        requestAnimationFrame(poll);
+      }
+      if (navigator.getGamepads && window.requestAnimationFrame) {
+        requestAnimationFrame(poll);
+      }
+    })();
+  </script>
+</body>
+</html>
