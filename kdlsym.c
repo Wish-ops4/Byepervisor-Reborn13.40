@@ -6,6 +6,7 @@
 
 #include "offsets/13_00.h"
 #include "offsets/13_20.h"
+#include "offsets/13_40.h"
 #include "offsets/13_60.h"
 
 uint64_t g_fw_version;
@@ -27,6 +28,8 @@ uint64_t kgadget(kgadget_t gadget)
     return ktext(g_gadget_map_1300[gadget]);
   case 0x13200000:
     return ktext(g_gadget_map_1320[gadget]);
+  case 0x13400000:
+    return ktext(g_gadget_map_1340[gadget]);
   case 0x13600000:
     return ktext(g_gadget_map_1360[gadget]);    
   default:
@@ -45,6 +48,8 @@ uint64_t kdlsym(ksym_t sym)
     return ktext(g_sym_map_1300[sym]);
   case 0x13200000:
     return ktext(g_sym_map_1320[sym]);
+  case 0x13400000:
+    return ktext(g_sym_map_1340[sym]);
   case 0x13600000:
     return ktext(g_sym_map_1360[sym]);    
   default:
@@ -63,6 +68,8 @@ uint64_t rawoff(ksym_t sym)
     return g_sym_map_1300[sym];
   case 0x13200000:
     return g_sym_map_1320[sym];
+  case 0x13400000:
+    return g_sym_map_1340[sym];
   case 0x13600000:
     return g_sym_map_1360[sym];    
   default:
@@ -77,3 +84,4 @@ uint64_t kdldmap(uint64_t pa)
 
   return (0xFFFF800000000000 | (dmpml4i << 39) | (dmpdpi << 30)) + pa;
 }
+
