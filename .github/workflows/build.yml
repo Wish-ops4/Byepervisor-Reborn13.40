@@ -1,0 +1,78 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.elf"
+  workflow_dispatch:
+
+permissions:
+  contents: write  # the last step commits the rebuilt ELF so GitHub Pages can serve it
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # ps5-payload-dev/sdk revision this build was verified against. Bump deliberately.
+  PS5_SDK_REF: 6dfb63e80473652badecb1bbe56897a884fd0733
+  # Absolute path: the SDK wrappers readlink this, and unpinned it would pick the newest LLVM on the runner.
+  LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
+  ELF_NAME: byepervisor-reborn.elf
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18-dev xxd
+
+      - name: Fetch PS5 payload SDK
+        run: |
+          SRC="$RUNNER_TEMP/ps5-payload-sdk-src"
+          git init -q "$SRC"
+          git -C "$SRC" remote add origin https://github.com/ps5-payload-dev/sdk.git
+          git -C "$SRC" fetch -q --depth 1 origin "$PS5_SDK_REF"
+          git -C "$SRC" checkout -q FETCH_HEAD
+
+      - name: Build and install SDK
+        run: |
+          cd "$RUNNER_TEMP/ps5-payload-sdk-src"
+          make DESTDIR="$RUNNER_TEMP/ps5-payload-sdk" install
+
+      - name: Build payload ELF
+        env:
+          PS5_PAYLOAD_SDK: ${{ runner.temp }}/ps5-payload-sdk
+        run: |
+          # clean first so break_hv_payload/break_hv.h is regenerated from source every run
+          make clean
+          make
+          cp -v byepervisor_reborn.elf "$ELF_NAME"
+          sha256sum "$ELF_NAME"
+
+      - name: Upload ELF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: byepervisor-reborn-elf
+          path: byepervisor-reborn.elf
+          if-no-files-found: error
+
+      - name: Commit ELF for GitHub Pages
+        if: github.ref_type == 'branch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add byepervisor-reborn.elf
+          if git diff --cached --quiet; then
+            echo "ELF unchanged, nothing to commit."
+          else
+            git commit -m "Update byepervisor-reborn.elf (${GITHUB_SHA:0:7}) [skip ci]"
+            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+          fi
