@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
 
@@ -149,6 +150,39 @@ static void uninstall_hook(int core_id, uint64_t cave)
   kwrite64(cave + CAVE_STATE_OFF, 0);
 }
 
+// Dump the whole kernel .text (xotext already defeated after resume) to a file.
+// Reads in 4 KiB chunks and stops at the first unreadable chunk, so the upper
+// bound only needs to cover the real .text size.
+#define KTEXT_DUMP_MAX   0xD00000ULL
+#define KTEXT_DUMP_CHUNK 0x1000ULL
+#define KTEXT_DUMP_PATH  "/data/kernel_text.bin"
+
+static void dump_kernel_text(void)
+{
+  static uint8_t chunk[KTEXT_DUMP_CHUNK];
+  uint64_t written = 0;
+
+  int fd = open(KTEXT_DUMP_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) {
+    notifyf("Byepervisor - kernel dump\nCould not open %s\n", KTEXT_DUMP_PATH);
+    return;
+  }
+
+  while (written < KTEXT_DUMP_MAX) {
+    if (kernel_copyout(ktext(written), chunk, KTEXT_DUMP_CHUNK) != 0)
+      break;
+    if (write(fd, chunk, KTEXT_DUMP_CHUNK) != (ssize_t)KTEXT_DUMP_CHUNK)
+      break;
+    written += KTEXT_DUMP_CHUNK;
+  }
+
+  close(fd);
+  printf("[+] kernel .text dump: %llu bytes to %s\n",
+         (unsigned long long)written, KTEXT_DUMP_PATH);
+  notifyf("Byepervisor - kernel dump\n%llu bytes written to\n%s\n",
+          (unsigned long long)written, KTEXT_DUMP_PATH);
+}
+
 int main(void)
 {
   uint64_t test_val;
@@ -210,6 +244,8 @@ int main(void)
 
     printf("Here's a dump of some HV strings (hvcore+0x19830)!\n");
     kHexDump(kdldmap(g_hv_base_pa + 0x72830), 0x60);
+
+    dump_kernel_text();
 
     kwrite64(ktext(8), 0x41414141);
 
